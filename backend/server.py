@@ -57,9 +57,9 @@ auth.get_db = get_database
 apps.get_db = get_database
 
 # Override auth dependency
-import auth as auth_module
+from routes import auth as auth_module
 auth_module.get_current_user = get_current_user
-import apps as apps_module  
+from routes import apps as apps_module  
 apps_module.get_current_user = get_current_user
 
 # Add basic routes
