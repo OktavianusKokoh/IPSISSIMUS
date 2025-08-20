@@ -1,5 +1,6 @@
-from fastapi import FastAPI, APIRouter, Depends
+from fastapi import FastAPI, APIRouter, Depends, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from motor.motor_asyncio import AsyncIOMotorClient
 from dotenv import load_dotenv
 from pathlib import Path
@@ -9,6 +10,8 @@ import logging
 # Import our modules
 from database import Database
 from routes import auth, apps
+from models import User
+from auth import verify_token
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -24,29 +27,19 @@ app = FastAPI(title="Emergent Clone API", version="1.0.0")
 # Create a router with the /api prefix
 api_router = APIRouter(prefix="/api")
 
+# Security
+security = HTTPBearer()
+
 # Dependency to get database instance
 async def get_database() -> Database:
     return db_instance
 
-# Override the get_db dependency in route modules
-auth.get_db = get_database
-apps.get_db = get_database
-
-# Update auth dependency to include database
-from auth import get_current_user as _get_current_user
-async def get_current_user_with_db(credentials=None, db: Database = Depends(get_database)):
-    from auth import verify_token
-    from fastapi.security import HTTPBearer
-    from fastapi import HTTPException, status
-    
-    if credentials is None:
-        security = HTTPBearer()
-        # This will be handled by FastAPI dependency injection
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Authorization required"
-        )
-    
+# Create custom auth dependency
+async def get_current_user(
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+    db: Database = Depends(get_database)
+) -> User:
+    """Get current authenticated user with database access."""
     token = credentials.credentials
     user = await verify_token(token, db.client)
     
@@ -58,6 +51,16 @@ async def get_current_user_with_db(credentials=None, db: Database = Depends(get_
         )
     
     return user
+
+# Override the dependencies in route modules
+auth.get_db = get_database
+apps.get_db = get_database
+
+# Override auth dependency
+import auth as auth_module
+auth_module.get_current_user = get_current_user
+import apps as apps_module  
+apps_module.get_current_user = get_current_user
 
 # Add basic routes
 @api_router.get("/")
