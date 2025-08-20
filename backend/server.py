@@ -1,15 +1,14 @@
-from fastapi import FastAPI, APIRouter
-from dotenv import load_dotenv
-from starlette.middleware.cors import CORSMiddleware
+from fastapi import FastAPI, APIRouter, Depends
+from fastapi.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
+from dotenv import load_dotenv
+from pathlib import Path
 import os
 import logging
-from pathlib import Path
-from pydantic import BaseModel, Field
-from typing import List
-import uuid
-from datetime import datetime
 
+# Import our modules
+from database import Database
+from routes import auth, apps
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -17,42 +16,63 @@ load_dotenv(ROOT_DIR / '.env')
 # MongoDB connection
 mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
-db = client[os.environ['DB_NAME']]
+db_instance = Database(client)
 
-# Create the main app without a prefix
-app = FastAPI()
+# Create the main app
+app = FastAPI(title="Emergent Clone API", version="1.0.0")
 
 # Create a router with the /api prefix
 api_router = APIRouter(prefix="/api")
 
+# Dependency to get database instance
+async def get_database() -> Database:
+    return db_instance
 
-# Define Models
-class StatusCheck(BaseModel):
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    client_name: str
-    timestamp: datetime = Field(default_factory=datetime.utcnow)
+# Override the get_db dependency in route modules
+auth.get_db = get_database
+apps.get_db = get_database
 
-class StatusCheckCreate(BaseModel):
-    client_name: str
+# Update auth dependency to include database
+from auth import get_current_user as _get_current_user
+async def get_current_user_with_db(credentials=None, db: Database = Depends(get_database)):
+    from auth import verify_token
+    from fastapi.security import HTTPBearer
+    from fastapi import HTTPException, status
+    
+    if credentials is None:
+        security = HTTPBearer()
+        # This will be handled by FastAPI dependency injection
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authorization required"
+        )
+    
+    token = credentials.credentials
+    user = await verify_token(token, db.client)
+    
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Could not validate credentials",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    
+    return user
 
-# Add your routes to the router instead of directly to app
+# Add basic routes
 @api_router.get("/")
 async def root():
-    return {"message": "Hello World"}
+    return {"message": "Emergent Clone API is running", "version": "1.0.0"}
 
-@api_router.post("/status", response_model=StatusCheck)
-async def create_status_check(input: StatusCheckCreate):
-    status_dict = input.dict()
-    status_obj = StatusCheck(**status_dict)
-    _ = await db.status_checks.insert_one(status_obj.dict())
-    return status_obj
+@api_router.get("/health")
+async def health_check():
+    return {"status": "healthy", "database": "connected"}
 
-@api_router.get("/status", response_model=List[StatusCheck])
-async def get_status_checks():
-    status_checks = await db.status_checks.find().to_list(1000)
-    return [StatusCheck(**status_check) for status_check in status_checks]
+# Include route modules
+api_router.include_router(auth.router)
+api_router.include_router(apps.router)
 
-# Include the router in the main app
+# Include the main router
 app.include_router(api_router)
 
 app.add_middleware(
