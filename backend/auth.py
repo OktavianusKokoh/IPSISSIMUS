@@ -53,29 +53,14 @@ async def verify_token(token: str, db: AsyncIOMotorClient) -> Optional[User]:
     return User(**user)
 
 async def get_current_user(
-    credentials: HTTPAuthorizationCredentials = Depends(security),
-    db: AsyncIOMotorClient = None
+    credentials: HTTPAuthorizationCredentials = Depends(security)
 ) -> User:
     """Get current authenticated user."""
-    if db is None:
-        # This will be injected in the route handlers
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Could not validate credentials",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-    
-    token = credentials.credentials
-    user = await verify_token(token, db)
-    
-    if user is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Could not validate credentials",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-    
-    return user
+    # This function will be overridden in server.py with proper database injection
+    raise HTTPException(
+        status_code=status.HTTP_501_NOT_IMPLEMENTED,
+        detail="Database not configured",
+    )
 
 def validate_password_strength(password: str) -> bool:
     """Validate password meets security requirements."""
