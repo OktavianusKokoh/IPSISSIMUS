@@ -75,6 +75,37 @@ api_router.include_router(apps.router)
 # Include the main router
 app.include_router(api_router)
 
+# Add CORS middleware
+app.add_middleware(
+    CORSMiddleware,
+    allow_credentials=True,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Configure logging
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+)
+logger = logging.getLogger(__name__)
+
+@app.on_event("startup")
+async def startup_event():
+    """Initialize database with sample data."""
+    try:
+        await db_instance.init_sample_data()
+        logger.info("✅ Application startup complete")
+    except Exception as e:
+        logger.error(f"❌ Startup error: {str(e)}")
+
+@app.on_event("shutdown")
+async def shutdown_db_client():
+    """Close database connections."""
+    client.close()
+    logger.info("✅ Database connections closed")
+
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,
